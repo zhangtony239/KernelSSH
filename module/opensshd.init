@@ -1,0 +1,137 @@
+#!/system/bin/sh
+# Self-contained OpenSSH daemon controller for KernelSU Next.
+# Runs entirely from $MODDIR without touching /system.
+
+umask 022
+
+case "$0" in
+  */*) MODDIR="$(cd "${0%/*}" 2>/dev/null && pwd -P)" ;;
+  *) MODDIR="$(pwd -P)" ;;
+esac
+
+LIBEXECDIR="$MODDIR/libexec"
+LIBDIR="$MODDIR/lib"
+SSHD="$LIBEXECDIR/sshd"
+SSHD_SESSION="$LIBEXECDIR/sshd-session"
+SSHD_AUTH="$LIBEXECDIR/sshd-auth"
+SSH_KEYGEN="$LIBEXECDIR/ssh-keygen"
+CONFIGFILE="/data/ssh/sshd_config"
+PIDFILE="/data/ssh/sshd.pid"
+
+get_pid() {
+  [ -r "$PIDFILE" ] || return 1
+  pid="$(cat "$PIDFILE" 2>/dev/null)"
+  case "$pid" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$pid" -gt 1 ] || return 1
+  if [ -r "/proc/$pid/comm" ]; then
+    comm="$(cat "/proc/$pid/comm" 2>/dev/null)"
+    case "$comm" in
+      sshd*)
+        echo "$pid"
+        return 0
+        ;;
+    esac
+  fi
+  return 1
+}
+
+stop_service() {
+  pid="$(get_pid)"
+  if [ -z "$pid" ]; then
+    rm -f "$PIDFILE"
+    echo "sshd is not running"
+    return 0
+  fi
+
+  kill "$pid" 2>/dev/null
+  i=0
+  while [ "$i" -lt 20 ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$PIDFILE"
+      echo "sshd stopped (pid $pid)"
+      return 0
+    fi
+    sleep 0.1
+    i=$((i + 1))
+  done
+
+  kill -9 "$pid" 2>/dev/null || true
+  rm -f "$PIDFILE"
+  echo "sshd killed (pid $pid)"
+  return 0
+}
+
+start_service() {
+  pid="$(get_pid)"
+  if [ -n "$pid" ]; then
+    echo "sshd is already running (pid $pid)"
+    return 0
+  fi
+
+  mkdir -p /data/ssh
+
+  # Generate any missing host keys in /data/ssh
+  env LD_LIBRARY_PATH="$LIBDIR" "$SSH_KEYGEN" -A >/dev/null 2>&1 || true
+
+  # Verify config exists
+  if [ ! -f "$CONFIGFILE" ]; then
+    echo "$0: missing $CONFIGFILE" >&2
+    return 1
+  fi
+
+  # Start sshd with explicit paths for OpenSSH 10.x split binaries
+  env LD_LIBRARY_PATH="$LIBDIR" "$SSHD" \
+    -f "$CONFIGFILE" \
+    -o "SshdSessionPath=$SSHD_SESSION" \
+    -o "SshdAuthPath=$SSHD_AUTH" \
+    -o "PidFile=$PIDFILE" \
+    </dev/null >/dev/null 2>&1
+
+  sshd_rc=$?
+  if [ "$sshd_rc" -ne 0 ]; then
+    echo "$0: error $sshd_rc starting $SSHD" >&2
+    return "$sshd_rc"
+  fi
+
+  # Confirm daemon wrote PID or is alive
+  sleep 0.2
+  pid="$(get_pid)"
+  if [ -n "$pid" ]; then
+    echo "sshd started (pid $pid)"
+  else
+    echo "sshd started"
+  fi
+  return 0
+}
+
+status_service() {
+  pid="$(get_pid)"
+  if [ -n "$pid" ]; then
+    echo "sshd is running (pid $pid)"
+    return 0
+  fi
+  echo "sshd is stopped"
+  return 1
+}
+
+case "$1" in
+  start)
+    start_service
+    ;;
+  stop)
+    stop_service
+    ;;
+  restart)
+    stop_service
+    start_service
+    ;;
+  status)
+    status_service
+    ;;
+  *)
+    echo "usage: $0 {start|stop|restart|status}" >&2
+    exit 1
+    ;;
+esac

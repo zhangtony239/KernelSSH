@@ -1,0 +1,18 @@
+# Build outputs and upstream binary archives
+dist/
+*.zip
+arch/
+
+# Python / uv
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+.uv-cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

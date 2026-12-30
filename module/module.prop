@@ -1,0 +1,6 @@
+id=ssh
+name=SSH for KernelSU Next
+version=v0.27-ksun
+versionCode=27
+author=D4rCM4rC and Contributors
+description=OpenSSH 10.3p1 and Rsync 3.4.2 for KernelSU Next (mountless, no metamodule required, auto-starts sshd)

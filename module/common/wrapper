@@ -1,0 +1,32 @@
+#!/system/bin/sh
+# Dynamic wrapper for bundled OpenSSH / Rsync binaries.
+# Resolves paths relative to its own location inside $MODDIR/libexec so no
+# /system overlay or metamodule is required.
+
+execname="${0##*/}"
+
+if command -v realpath >/dev/null 2>&1; then
+  libexecdir="$(dirname "$(realpath "$0")")"
+else
+  case "$0" in
+    */*) libexecdir="$(cd "$(dirname "$0")/../libexec" 2>/dev/null && pwd -P)" ;;
+    *) libexecdir="$(cd "../libexec" 2>/dev/null && pwd -P)" ;;
+  esac
+fi
+
+moddir="${libexecdir%/*}"
+libdir="$moddir/lib"
+
+if [ "$(id -u)" != "0" ]; then
+  echo "$execname: need root permissions" >&2
+  exit 1
+fi
+
+if [ "$execname" = "sshd" ]; then
+  exec env LD_LIBRARY_PATH="$libdir" "$libexecdir/sshd" \
+    -o "SshdSessionPath=$libexecdir/sshd-session" \
+    -o "SshdAuthPath=$libexecdir/sshd-auth" \
+    "$@"
+else
+  exec env LD_LIBRARY_PATH="$libdir" "$libexecdir/$execname" "$@"
+fi
