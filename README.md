@@ -1,53 +1,57 @@
 # KernelSSH (SSH for KernelSU Next)
 
-基于 OpenSSH 10.3p1 + OpenSSL 3.6.2 + Rsync 3.4.2 预编译二进制（来自 `SSHforMagisk` v0.27）构建的 **KernelSU Next 原生无挂载模块**。
+**English** | [简体中文](README_zh.md)
 
-## 改动说明
+A mountless **KernelSU Next** module bundling OpenSSH 10.3p1, OpenSSL 3.6.2, and Rsync 3.4.2 (repacked from `SSHforMagisk` v0.27).
 
-原始 `SSHforMagisk` 使用旧版 Magisk `install.sh` + `system/` 挂载，且内置的 `sshd` 硬编码了 `/system/usr/libexec/ssh-core/sshd-session` 与 `sshd-auth` 路径，因此在未安装元模块（metamodule）的 KernelSU Next 上无法工作。
+## What Changed
 
-改造后：
-- **零 `system/` 修改、无需元模块**：附带 `skip_mount`，所有二进制、动态库和 wrapper 均位于模块目录（`$MODDIR/bin`、`lib`、`libexec`）。
-- **原生 `customize.sh` + 根级 `service.sh`**：替换旧版 `install.sh`。
-- **修复 OpenSSH 10.x 分离二进制路径**：`opensshd.init` 与 `bin/sshd` wrapper 通过 `-o SshdSessionPath=...` 与 `-o SshdAuthPath=...` 指定 `$MODDIR/libexec/` 下的对应二进制，并设置 `LD_LIBRARY_PATH="$MODDIR/lib"`，不污染系统或用户 shell 环境。
-- **安装后即启动 `sshd`**：
-  - 支持热安装（`KSU_HAS_HOT_INSTALL=true`）时，通过 `hotinstall.sh` 无重启立即切换并启动 `sshd`。
-  - 不支持热安装时，在 `customize.sh`（`BOOTMODE=true`）内直接启动 `sshd`；重启后由 `service.sh` 从 `/data/adb/modules/ssh` 自动拉起。
-- **修复 `authorized_keys` 属主**：安装时同步 `chown 2000:2000 /data/ssh/shell/.ssh/authorized_keys`，避免 `StrictModes` 拒绝 `shell` 登录。
-- **附带 `action.sh`**：可在 KernelSU Next 管理器点击「操作」按钮启停 `sshd`。
-- **保留 `/data/ssh` 兼容**：模块 `id` 保持为 `ssh`，移除原 Magisk `updateJson` 防止管理器误覆盖回旧版。
+The upstream `SSHforMagisk` package relies on the legacy Magisk `install.sh` installer and `system/` mounting, and its `sshd` binaries have `/system/usr/libexec/ssh-core/sshd-session` and `sshd-auth` hardcoded. On KernelSU Next without a metamodule, it neither installs nor runs.
 
-## 目录结构
+Key changes:
+- **No `system/` modifications, no metamodule required**: Ships with `skip_mount`; all binaries, libraries, and wrappers live inside the module directory (`$MODDIR/bin`, `lib`, `libexec`).
+- **Native `customize.sh` + root-level `service.sh`**: Replaces legacy `install.sh`.
+- **OpenSSH 10.x split-binary paths fixed**: `opensshd.init` and the `bin/sshd` wrapper pass `-o SshdSessionPath=...` and `-o SshdAuthPath=...` pointing at `$MODDIR/libexec/`, and set `LD_LIBRARY_PATH="$MODDIR/lib"` only for those processes without polluting the system or user shell environment.
+- **Starts `sshd` right after install**:
+  - When hot-install is available (`KSU_HAS_HOT_INSTALL=true`), `hotinstall.sh` switches in and starts `sshd` without a reboot.
+  - Otherwise, `customize.sh` starts `sshd` directly in `BOOTMODE=true`, and `service.sh` brings it up from `/data/adb/modules/ssh` on subsequent boots.
+- **`authorized_keys` ownership fix**: Ensures `chown 2000:2000 /data/ssh/shell/.ssh/authorized_keys` during install so `StrictModes` does not reject `shell` logins.
+- **Includes `action.sh`**: Toggle `sshd` directly from the KernelSU Next Manager Action button.
+- **Preserves `/data/ssh` compatibility**: Keeps `id=ssh` and removes the upstream Magisk `updateJson` so the manager does not offer to overwrite it with the legacy package.
+
+## Repository Layout
 
 ```text
 KernelSSH/
-├── module/          # 模块脚本、配置与元数据（纳入版本控制）
-├── build.py         # 打包与校验脚本（仅依赖 Python 标准库）
-├── dist/            # 构建产物输出目录（已被 .gitignore 忽略）
-├── .gitattributes   # 强制脚本与配置保持 LF 换行
+├── module/          # Module scripts, configs, and metadata
+├── build.py         # Repack and verification script (stdlib only)
+├── dist/            # Build output directory (gitignored)
+├── .gitattributes   # Enforces LF line endings for scripts and configs
 └── .gitignore
 ```
 
-## 使用方法
+## Usage
 
-1. 在 KernelSU Next 管理器中刷入 `dist/KernelSSH_v0.27-ksun.zip`（或从 Releases 下载）。
-2. 将公钥写入 `/data/ssh/root/.ssh/authorized_keys` 或 `/data/ssh/shell/.ssh/authorized_keys`（权限 `600`，分别属主 `root` / `shell`）。
-3. 连接：`ssh root@<设备IP>` 或 `ssh shell@<设备IP>`（默认禁用密码登录）。
-4. 手动控制：
+1. Flash `dist/KernelSSH_v0.27-ksun.zip` in KernelSU Next Manager (or download from Releases).
+2. Add your public key to `/data/ssh/root/.ssh/authorized_keys` or `/data/ssh/shell/.ssh/authorized_keys` (mode `600`, owned by `root` / `shell`).
+3. Connect with `ssh root@<device-ip>` or `ssh shell@<device-ip>` (password authentication is disabled by default).
+4. Manual control:
    - `/data/adb/modules/ssh/opensshd.init {start|stop|restart|status}`
-   - 如需禁止开机/安装后自启，创建 `/data/ssh/no-autostart`。
-   - 卸载时默认删除 `/data/ssh`，创建 `/data/ssh/KEEP_ON_UNINSTALL` 可保留数据。
+   - Create `/data/ssh/no-autostart` to disable auto-start on install/boot.
+   - Uninstall removes `/data/ssh` unless `/data/ssh/KEEP_ON_UNINSTALL` exists.
 
-## 构建
+## Build
 
-仓库不提交预编译二进制大文件，构建时通过 `--source` 指定 `SSHforMagisk_*.zip`（或包含 `arch/` 的目录 / 既有模块 zip）：
+Prebuilt `arch/` binaries are not tracked in git. Drop `SSHforMagisk_*.zip` into the repo root and run:
 
 ```powershell
-# 自动读取仓库根目录的 SSHforMagisk_*.zip 或 arch/
 uv run --no-project python build.py
+```
 
-# 或显式指定来源
+Or point to a zip / directory containing `arch/`:
+
+```powershell
 uv run --no-project python build.py --source path\to\SSHforMagisk_27.zip
 ```
 
-产物输出至 `dist/KernelSSH_v0.27-ksun.zip`。
+Output is written to `dist/KernelSSH_v0.27-ksun.zip`.
